@@ -270,7 +270,12 @@ export class CollectionImpl<T> implements Collection<T> {
     // an incompatible handle rejects with the schema-mismatch error rather than
     // degrading into an "absent" or "invalidRecord" outcome.
     this.#assertSchemaCompatible();
-    const fields = this.#storedFields(id);
+    return this.#resolve(id, this.#storedFields(id));
+  }
+
+  /** Shared tail of `getResult` and `listResults`: turn already-read stored
+   *  fields into a controlled outcome. Pure with respect to the document. */
+  #resolve(id: string, fields: Fields): GetResult<T> {
     if (Object.keys(fields).length === 0) {
       return { ok: false, reason: "absent" };
     }
@@ -332,12 +337,39 @@ export class CollectionImpl<T> implements Collection<T> {
     // Recheck before enumerating (correction 1): an incompatible handle rejects
     // with the schema-mismatch error for listResults exactly like list().
     this.#assertSchemaCompatible();
+    // ONE pass over the records map (per-call locals only, no cache): group the
+    // live field values per entity id, first-seen id order, map key field order.
+    const map = this.#host.recordsMap();
+    const prefix = fieldKeyPrefix(this.#collection);
+    const grouped = new Map<string, Record<string, Scalar>>();
+    for (const [key, value] of map.entries()) {
+      if (!key.startsWith(prefix)) {
+        continue;
+      }
+      const parsed = parseFieldKey(key);
+      if (parsed === undefined || parsed.collection !== this.#collection) {
+        continue;
+      }
+      let fields = grouped.get(parsed.id);
+      if (fields === undefined) {
+        fields = Object.create(null) as Record<string, Scalar>;
+        grouped.set(parsed.id, fields);
+      }
+      Object.defineProperty(fields, parsed.field, {
+        value: value as Scalar,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
     const out: Array<readonly [string, GetResult<T>]> = [];
-    for (const id of this.#entityIds()) {
-      // getResult preserves invalid-record fields verbatim (never repairs,
-      // deletes, or fabricates) and never returns "absent" for an id that has a
-      // live field key, so every enumerated id yields an ok or invalidRecord.
-      out.push([id, this.getResult(id)]);
+    for (const [id, fields] of grouped) {
+      // Same per-id schema recheck as the former per-id getResult, placed
+      // before this id's adapter calls. #resolve preserves invalid-record
+      // fields verbatim (never repairs, deletes, or fabricates) and never
+      // returns "absent" for an id that has a live field key.
+      this.#assertSchemaCompatible();
+      out.push([id, this.#resolve(id, fields as Fields)]);
     }
     return out;
   }
