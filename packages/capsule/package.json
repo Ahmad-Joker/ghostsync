@@ -23,6 +23,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
+    "@ghostsync/attachments": "workspace:*",
     "@ghostsync/kit": "workspace:*"
   },
   "devDependencies": {

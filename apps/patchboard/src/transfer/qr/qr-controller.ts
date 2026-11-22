@@ -1,8 +1,9 @@
-import { isCapsuleError } from "@ghostsync/capsule";
+import { capsuleHasAttachments, isCapsuleError } from "@ghostsync/capsule";
 import type { CapsuleMetadata, DecodedCapsule, DecodeCapsuleOptions } from "@ghostsync/capsule";
 import { buildQrSymbol, encodeFrame, QR_MAX_CAPSULE_BYTES } from "@ghostsync/qr-transfer";
 import type { QrSymbol, QrTransferErrorCode } from "@ghostsync/qr-transfer";
 import type { ScanCallbacks, ScanSession, ScanState } from "@ghostsync/qr-transfer/browser";
+import { QR_ATTACHMENTS_COPY } from "../../model/attachments.js";
 import type { ImportSource, ImportView } from "../../session/session-controller.js";
 import { mapCapsuleError } from "../../state/errors.js";
 import {
@@ -26,6 +27,8 @@ export interface QrSessionPort {
   readonly importPending: boolean;
   readonly sessionGeneration: number;
   readonly importView: ImportView | undefined;
+  /** Live attachment references. Optional so test fakes without attachments stay valid. Above zero, QR is not offered. */
+  readonly attachmentCount?: number;
   buildCapsule(kind: "export"): Promise<{ bytes: Uint8Array } | undefined>;
   importBytes(bytes: Uint8Array, source: ImportSource, opts?: { sha256?: string }): Promise<boolean>;
   hasAppliedQr(sha256: string): boolean;
@@ -108,6 +111,11 @@ export class QrTransferController {
     return this.scanState === "importing" || this.session.importPending;
   }
 
+  /** True when the board holds attachments, so the update must travel as a .gscap file and never as a QR code. */
+  get attachmentsBlockQr(): boolean {
+    return (this.session.attachmentCount ?? 0) > 0;
+  }
+
   get scanActive(): boolean {
     return this.scanState === "requesting" || this.scanState === "scanning";
   }
@@ -124,6 +132,12 @@ export class QrTransferController {
     const epoch = ++this.epoch;
     const gen = this.session.sessionGeneration;
     const stale = (): boolean => this.epoch !== epoch || this.session.sessionGeneration !== gen;
+    if (this.attachmentsBlockQr) {
+      // Nothing is built or encoded: a capsule with attachments is never shown as a QR code, however small.
+      this.shown = undefined;
+      this.setShow("attachments", QR_ATTACHMENTS_COPY);
+      return;
+    }
     let built: { bytes: Uint8Array } | undefined;
     try {
       built = await this.session.buildCapsule("export");
@@ -137,6 +151,10 @@ export class QrTransferController {
       return;
     }
     const bytes = built.bytes;
+    if (capsuleHasAttachments(bytes)) {
+      this.setShow("attachments", QR_ATTACHMENTS_COPY);
+      return;
+    }
     if (bytes.length > QR_MAX_CAPSULE_BYTES) {
       this.setShow("too-large", tooLargeCopy(bytes.length));
       return;

@@ -3,6 +3,7 @@ import type { TransportUpdate } from "@ghostsync/kit";
 import { assertPlainBytes, snapshot } from "./bytes.js";
 import { coveredRegion, sha256Hex } from "./checksum.js";
 import { CAPSULE_FORMAT_VERSION, HEADER_LENGTH, SHA256_HEX_LENGTH, writeHeader } from "./format.js";
+import { encodeWithAttachments, type EncodeAttachment } from "./encode-attachments.js";
 import { isCanonicalIsoUtc } from "./metadata.js";
 import { scanMetadata } from "./token-scan.js";
 
@@ -16,6 +17,11 @@ export interface EncodeCapsuleInput {
   readonly update: Uint8Array | TransportUpdate;
   readonly documentId: string;
   readonly createdAt?: string;
+  /**
+   * Files to carry. Absent or empty keeps the version 1 encoding byte for byte; one or
+   * more files produce a version 2 capsule (manifest plus payload after the update).
+   */
+  readonly attachments?: ReadonlyArray<EncodeAttachment>;
 }
 
 function isTransportUpdate(v: unknown): v is TransportUpdate {
@@ -67,6 +73,11 @@ export async function encodeCapsule(input: EncodeCapsuleInput): Promise<Uint8Arr
 
   // Owned snapshot: everything below reads only this copy.
   const update = snapshot(source);
+  const attachments: unknown = input.attachments;
+  if (attachments !== undefined && (!Array.isArray(attachments) || attachments.length > 0)) {
+    if (!Array.isArray(attachments)) throw new TypeError("attachments must be an array");
+    return encodeWithAttachments({ app, documentId, createdAt, update, attachments: attachments as ReadonlyArray<EncodeAttachment> });
+  }
 
   const placeholder = "0".repeat(SHA256_HEX_LENGTH);
   const metaText = JSON.stringify({

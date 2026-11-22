@@ -1,5 +1,16 @@
+import { IMPORT_HELP_TEXT, boundReferences, formatBytes, overflowLine } from "@ghostsync/attachments";
 import { DOCUMENT_ID_RULES, previewDocumentId } from "../identity/document-id.js";
 import { LIMITS, SEVERITIES, STATUSES, type IncidentDetails } from "../model/adapters.js";
+import {
+  EVIDENCE_HEADING,
+  IMPORT_TAIL,
+  NEEDS_DETAILS_TEXT,
+  TRANSFER_FILE_ONLY_TEXT,
+  UNKNOWN_SENDER_WARNING,
+  UNSAFE_CONTENT_WARNING,
+  attachmentCountText,
+  filesCountText,
+} from "../model/attachments.js";
 import type { ModelDiff } from "../model/diff.js";
 import { FIRST_VISIT_NOTICE, offlineCopy, showFirstVisitNotice } from "../offline/status-copy.js";
 import type { OfflineHandle, OfflineSnapshot } from "../offline/sw-register.js";
@@ -8,6 +19,7 @@ import { LOSS_WARNING, mapSaveError } from "../state/errors.js";
 import { saveLabel } from "../state/save-label.js";
 import { metaLines } from "../transfer/capsule-meta.js";
 import { downloadBytes } from "../transfer/export.js";
+import { AttachmentList, AttachmentPicker } from "./attachments.js";
 import { Guidance } from "./guidance.js";
 import { clear, h } from "./h.js";
 import { heroArt, icon } from "./icon.js";
@@ -341,6 +353,16 @@ class Workspace {
   private readonly importResult = h("div", { "data-testid": "import-result", role: "status", "aria-live": "polite", class: "gs-result" });
   private readonly mergeSummary = h("div", { "data-testid": "merge-summary", class: "gs-result" });
   private readonly importInput: HTMLInputElement;
+  private readonly reviewHost = h("div", { "data-testid": "attachment-review-host" });
+  private reviewHeading: HTMLElement | undefined;
+  private shownReview: unknown;
+  private readonly exportNote = h("p", { class: "gs-help-text", role: "status", "data-testid": "export-message", hidden: true });
+  private readonly evidenceCount = h("p", { class: "gs-attach-count", "data-testid": "evidence-count", hidden: true });
+  private readonly evidenceNeeds = h("p", { class: "gs-help-text", "data-testid": "evidence-needs-details", hidden: true }, NEEDS_DETAILS_TEXT);
+  private readonly evidencePicker: AttachmentPicker;
+  private readonly evidenceList: AttachmentList;
+  private readonly attachBtn: HTMLButtonElement;
+  private readonly evidenceHost: HTMLElement;
   private readonly recoveryHost = h("div");
   private readonly titleId = h("strong", { class: "fl-title-id" });
   private readonly metaEl = h("p", { class: "fl-meta" });
@@ -374,6 +396,23 @@ class Workspace {
         if (f !== undefined) void this.c.importFile(f);
       },
     });
+    this.attachBtn = h(
+      "button",
+      { type: "button", class: "gs-btn--primary", "data-testid": "attach-submit", disabled: true, onclick: () => void this.attachSelected() },
+      "Attach selected files",
+    );
+    this.evidencePicker = new AttachmentPicker(c, "evidence", "attach", () => this.syncAttachButton());
+    this.evidenceList = new AttachmentList(c, () => this.evidencePicker.input);
+    this.evidenceHost = h(
+      "section",
+      { "aria-labelledby": "evidence-h", class: "gs-panel gs-paper fl-evidence", "data-testid": "evidence" },
+      h("h2", { id: "evidence-h", class: "gs-panel-title" }, EVIDENCE_HEADING),
+      this.evidenceCount,
+      this.evidenceList.root,
+      this.evidenceNeeds,
+      this.evidencePicker.root,
+      this.attachBtn,
+    );
     this.newItem = h("input", { id: "new-item", type: "text", maxlength: String(LIMITS.itemText), autocomplete: "off" });
     const addForm = h(
       "form",
@@ -424,6 +463,7 @@ class Workspace {
       this.recoveryHost,
       this.mergeSummary,
       this.detailsHost,
+      this.evidenceHost,
       h(
         "section",
         { class: "gs-panel gs-paper fl-records fl-notebook", "aria-labelledby": "list-h" },
@@ -438,7 +478,8 @@ class Workspace {
         { class: "gs-panel gs-transfer fl-transfer", "aria-labelledby": "transfer-h" },
         this.transferHeading,
         h("p", {}, "Move this incident's changes to another device. Both devices must open the same incident ID."),
-        h("p", { class: "gs-help-text" }, "FieldLedger shares by file only: there is no QR code here. A file works for any update size."),
+        h("p", { class: "gs-help-text" }, "There is no QR code here. A file works for any update size."),
+        h("p", { class: "gs-help-text", "data-testid": "transfer-file-only" }, TRANSFER_FILE_ONLY_TEXT),
         h(
           "div",
           { class: "gs-transfer-grid" },
@@ -448,6 +489,7 @@ class Workspace {
             h("h3", { id: "file-down-h" }, "Download file"),
             h("p", { class: "gs-help-text", id: "export-help" }, "Saves a .gscap file you can send by any method. It also works as a backup copy of this incident log."),
             h("button", { type: "button", id: "export-btn", class: "gs-btn--primary", "aria-describedby": "export-help", onclick: () => void this.download("export") }, "Export capsule (.gscap)"),
+            this.exportNote,
           ),
           h(
             "div",
@@ -455,8 +497,8 @@ class Workspace {
             h("h3", { id: "file-up-h" }, "Import file"),
             h("label", { for: "import-file", class: "fl-label" }, "Import capsule (.gscap)"),
             this.importInput,
-            h("p", { class: "gs-help-text", id: "import-help" }, "Choosing a file imports it straight away, with no preview. The capsule is checked first: a damaged or wrong file is rejected and nothing is changed."),
-            h("p", { class: "gs-trust", id: "import-trust" }, "Files are not authenticated: only import capsules from people you trust."),
+            h("p", { class: "gs-help-text", id: "import-help" }, `${IMPORT_HELP_TEXT} ${IMPORT_TAIL}`),
+            h("p", { class: "gs-trust", id: "import-trust" }, UNKNOWN_SENDER_WARNING),
           ),
         ),
         h(
@@ -466,6 +508,7 @@ class Workspace {
           h("p", {}, "The checksum detects damaged data. It does not prove who created or sent the capsule."),
           h("p", {}, "Capsule files are integrity-checked (a checksum detects corruption). They are not authenticated: a checksum does not prove who sent a file."),
         ),
+        this.reviewHost,
         this.importResult,
       ),
     );
@@ -474,6 +517,115 @@ class Workspace {
   private async download(kind: "export" | "backup"): Promise<void> {
     const built = await this.c.buildCapsule(kind);
     if (built !== undefined) downloadBytes(built.bytes, built.filename);
+  }
+
+  /** Attach the accepted selected files to the incident. The reason stays beside the Attach control when it fails. */
+  private async attachSelected(): Promise<void> {
+    const files = this.evidencePicker.prepared;
+    if (files.length === 0) return;
+    this.attachBtn.disabled = true;
+    const r = await this.c.attachEvidence(files);
+    if (!r.ok) {
+      this.evidencePicker.showProblem(r.message);
+      this.syncAttachButton();
+      return;
+    }
+    this.evidencePicker.clear(true);
+    this.evidencePicker.showProblem(r.notes.length > 0 ? r.notes.join(" ") : undefined);
+    this.evidencePicker.input.focus();
+  }
+
+  private syncAttachButton(): void {
+    this.attachBtn.disabled = !this.c.canAttach || this.evidencePicker.prepared.length === 0;
+  }
+
+  private renderEvidence(): void {
+    const c = this.c;
+    const views = c.attachmentViews;
+    this.evidenceCount.hidden = views.length === 0;
+    this.evidenceCount.textContent = views.length === 0 ? "" : attachmentCountText(views.length);
+    this.evidenceList.fill(views, c.phase === "ready");
+    this.evidenceNeeds.hidden = c.canAttach || c.phase !== "ready";
+    this.evidencePicker.update();
+    this.syncAttachButton();
+    this.exportNote.hidden = c.exportMessage === undefined;
+    this.exportNote.textContent = c.exportMessage ?? "";
+  }
+
+  /** The review panel is rebuilt only when a different review is shown, so focus on its buttons survives updates. */
+  private renderReview(): void {
+    const v = this.c.importView;
+    const review = v?.state === "review" ? v.review : undefined;
+    if (review === this.shownReview) {
+      for (const b of this.reviewHost.querySelectorAll<HTMLButtonElement>("button")) b.disabled = this.c.importPending;
+      return;
+    }
+    this.shownReview = review;
+    this.reviewHeading = undefined;
+    clear(this.reviewHost);
+    if (review === undefined) return;
+    const { shown, hiddenCount } = boundReferences(review.rows.map((r) => ({ ...r })));
+    const heading = h("h3", { id: "attachment-review-h", tabindex: "-1", "data-testid": "attachment-review-heading" }, "Review attachments before importing");
+    this.reviewHeading = heading;
+    const dl = h(
+      "dl",
+      { class: "gs-attach-summary" },
+      h("dt", {}, "Destination incident"),
+      h("dd", { "data-testid": "review-destination" }, review.destination),
+      h("dt", {}, "Attachments"),
+      h("dd", { "data-testid": "review-count" }, attachmentCountText(review.newReferenceCount)),
+      h("dt", {}, "Files in this capsule"),
+      h("dd", { "data-testid": "review-files" }, filesCountText(review.uniqueBlobCount)),
+      h("dt", {}, "Total size"),
+      h("dd", { "data-testid": "review-total" }, formatBytes(review.totalBytes)),
+    );
+    const ul = h("ul", { class: "gs-attach-list", "data-testid": "review-files-list" });
+    for (const r of shown) {
+      ul.append(
+        h(
+          "li",
+          { class: "gs-attach-row", "data-testid": "review-row" },
+          h("span", { class: "gs-attach-name" }, r.name),
+          h("span", { class: "gs-attach-meta" }, `${r.typeLabel} \u00b7 ${formatBytes(r.size)} \u00b7 evidence for this incident`),
+          r.delivered ? null : h("span", { class: "gs-attach-state" }, "Content not included: shows as unavailable."),
+        ),
+      );
+    }
+    this.reviewHost.append(
+      h(
+        "section",
+        { class: "gs-attach-review", "data-testid": "attachment-review", "aria-labelledby": "attachment-review-h" },
+        h("span", { class: "gs-courier-sm" }, icon("gs-courier-step-review")),
+        heading,
+        h(
+          "div",
+          { class: "actions gs-attach-decision" },
+          h("button", { type: "button", class: "gs-btn--primary", "data-testid": "attachment-import-btn", onclick: () => void this.c.confirmPendingImport() }, "Import capsule"),
+          h("button", { type: "button", class: "gs-btn--danger", "data-testid": "attachment-discard-btn", onclick: () => this.c.discardPendingImport() }, "Discard capsule"),
+        ),
+        h("p", { class: "gs-help-text" }, "Nothing has been applied yet. Import capsule adds these attachments to the incident. Discard capsule changes nothing."),
+        h("p", { class: "gs-trust", "data-testid": "review-sender-warning" }, UNKNOWN_SENDER_WARNING),
+        h("p", { class: "gs-trust", "data-testid": "review-unsafe-warning" }, UNSAFE_CONTENT_WARNING),
+        dl,
+        review.contentNotIncludedCount > 0
+          ? h("p", { class: "gs-help-text", "data-testid": "review-not-included" }, `${filesCountText(review.contentNotIncludedCount)} whose content is not included.`)
+          : null,
+        ul,
+        hiddenCount > 0 ? h("p", { class: "gs-help-text" }, overflowLine(hiddenCount)) : null,
+      ),
+    );
+  }
+
+  private applyFocusRequest(): void {
+    const req = this.c.takeFocusRequest();
+    if (req === undefined) return;
+    if (req.kind === "review-heading") {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      this.reviewHost.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+      this.reviewHeading?.focus({ preventScroll: true });
+    } else {
+      this.importInput.focus();
+    }
   }
 
   update(): void {
@@ -514,6 +666,9 @@ class Workspace {
     this.renderEditError();
     this.renderRecovery();
     this.renderImport();
+    this.renderReview();
+    this.renderEvidence();
+    this.applyFocusRequest();
     const paused = c.phase !== "ready";
     this.pausedNote.hidden = !paused;
     this.importInput.setAttribute("aria-describedby", paused ? "import-help import-trust paused-note" : "import-help import-trust");
@@ -610,10 +765,12 @@ class Workspace {
     this.mergeSummary.removeAttribute("data-result");
     this.importResult.removeAttribute("data-import-state");
     this.importResult.removeAttribute("data-import-code");
-    if (v === undefined) return;
+    // A held review is shown by its own panel; the result region stays quiet until something happens.
+    if (v === undefined || v.state === "review") return;
     this.importResult.setAttribute("data-import-state", v.state);
     if (v.code !== undefined) this.importResult.setAttribute("data-import-code", v.code);
     this.importResult.append(h("p", {}, v.message));
+    if (v.attachmentNote !== undefined) this.importResult.append(h("p", { "data-testid": "import-attachment-note" }, v.attachmentNote));
     const next =
       v.state === "importing"
         ? "Checking the capsule and combining its changes. Please wait."

@@ -18,7 +18,7 @@ export type QrScanPanelState =
   | "failed"
   | "timed-out";
 
-export type QrShowPanelState = "idle" | "ready" | "too-large" | "too-narrow" | "error";
+export type QrShowPanelState = "idle" | "ready" | "too-large" | "too-narrow" | "error" | "attachments";
 
 /** Fixed copy per scan state. `rejected` uses the file flow's mapCapsuleError text instead. */
 export const SCAN_COPY: Readonly<Record<Exclude<QrScanPanelState, "idle" | "rejected" | "importing" | "imported">, string>> = {

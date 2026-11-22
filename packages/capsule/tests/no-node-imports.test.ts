@@ -38,12 +38,13 @@ describe("NFR-CAP-001 browser-safe src (static scan)", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("package.json declares kit as the only runtime dependency", () => {
+  it("package.json declares only kit and attachments as runtime dependencies", () => {
     const pkg = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as {
       dependencies: Record<string, string>;
       devDependencies: Record<string, string>;
     };
-    expect(Object.keys(pkg.dependencies)).toEqual(["@ghostsync/kit"]);
+    // File attachments (spec file-attachments, design 11): capsule imports the shared attachment policy.
+    expect(Object.keys(pkg.dependencies)).toEqual(["@ghostsync/attachments", "@ghostsync/kit"]);
     expect(Object.keys(pkg.devDependencies)).not.toContain("@ghostsync/persist");
   });
 });

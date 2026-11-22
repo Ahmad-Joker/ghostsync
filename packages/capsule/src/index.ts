@@ -14,6 +14,9 @@ export {
   CAPSULE_MEDIA_TYPE,
   DEFAULT_MAX_CAPSULE_BYTES,
   DEFAULT_MAX_UPDATE_BYTES,
+  ATTACHMENT_CAPSULE_MAX_BYTES,
+  CAPSULE_FORMAT_VERSION_ATTACHMENTS,
+  MAX_V2_META_BYTES,
 } from "./format.js";
 export type { CapsuleMetadata } from "./metadata.js";
 export { CapsuleError, isCapsuleError } from "./errors.js";
@@ -31,3 +34,14 @@ export type {
   PersistTarget,
   ReplicaTarget,
 } from "./types.js";
+export { decodeAnyCapsule, inspectCapsuleHeader, capsuleHasAttachments } from "./decode-any.js";
+export type { CapsuleHeaderInfo, DecodedAnyCapsule, DecodedAttachment } from "./decode-any.js";
+export { importCapsuleWithAttachments } from "./import-attachments.js";
+export type {
+  AttachmentImportResult,
+  AttachmentSink,
+  ImportAttachmentsOptions,
+} from "./import-attachments.js";
+export type { EncodeAttachment } from "./encode-attachments.js";
+export type { CapsuleMetadataV2, ManifestEntry } from "./manifest.js";
+export type { AttachmentRejectionReason } from "./errors.js";

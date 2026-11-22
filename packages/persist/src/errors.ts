@@ -13,6 +13,7 @@ export type PersistenceErrorCode =
   | "QuotaExceededError"
   | "BlockedError"
   | "InvalidRecordError"
+  | "VersionMismatchError"
   | "CloseFailedError"
   | "ClosedError";
 

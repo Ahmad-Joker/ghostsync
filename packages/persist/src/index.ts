@@ -40,3 +40,12 @@ export type {
   TransportUpdate,
   Unsubscribe,
 } from "./types.js";
+export { DEFAULT_MAX_ATTACHMENT_BYTES, openAttachmentStore } from "./attachment-store.js";
+export type {
+  AttachmentPutItem,
+  AttachmentPutResult,
+  AttachmentSink,
+  AttachmentStore,
+  AttachmentStoreOptions,
+} from "./attachment-store.js";
+export { ATTACHMENT_STORE, DB_VERSION } from "./idb.js";

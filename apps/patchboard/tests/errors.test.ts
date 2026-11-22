@@ -71,3 +71,10 @@ describe("isSchemaMismatch", () => {
     expect(isSchemaMismatch("x")).toBe(false);
   });
 });
+describe("VersionMismatchError copy (AC-ATT-005-8)", () => {
+  it("tells the user, in the approved words, that a newer version wrote the saved data", () => {
+    const m = mapPersistError("VersionMismatchError");
+    expect(m.message).toBe("This device holds data saved by a newer version of the app. Reload the page to get the newest version.");
+    expect(m.actions).toEqual([]);
+  });
+});

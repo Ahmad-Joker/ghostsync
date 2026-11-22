@@ -20,6 +20,13 @@ export const VERSION_OFFSET = 6;
 /** Checksum coverage starts here (after magic + version byte). */
 export const COVERED_OFFSET = 7;
 export const HEADER_LENGTH = 11;
+/** Version byte of a capsule that carries attachments. Version 1 capsules never change. */
+export const CAPSULE_FORMAT_VERSION_ATTACHMENTS = 2 as const;
+/** Largest metadata block (JSON with the manifest) a version 2 capsule may declare. */
+export const MAX_V2_META_BYTES = 65_536;
+/** 11-byte header + 64 KiB metadata + 8 MiB update + 20 MiB attachment payload = 29,425,675. */
+export const ATTACHMENT_CAPSULE_MAX_BYTES =
+  HEADER_LENGTH + MAX_V2_META_BYTES + DEFAULT_MAX_UPDATE_BYTES + 20 * 1024 * 1024;
 export const SHA256_HEX_LENGTH = 64;
 
 const MAGIC = Uint8Array.of(0x47, 0x53, 0x43, 0x41, 0x50, 0x00);

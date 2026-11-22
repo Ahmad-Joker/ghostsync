@@ -1,5 +1,14 @@
+import type { PreparedAttachment } from "@ghostsync/attachments/browser";
+import { IMPORT_HELP_TEXT, boundReferences, formatBytes, overflowLine } from "@ghostsync/attachments";
 import { BOARD_ID_RULES, previewBoardId } from "../identity/board-id.js";
 import { LIMITS } from "../model/adapters.js";
+import {
+  IMPORT_PENDING_PARAGRAPH_TAIL,
+  UNKNOWN_SENDER_WARNING,
+  UNSAFE_CONTENT_WARNING,
+  attachmentCountText,
+  filesCountText,
+} from "../model/attachments.js";
 import { COLUMNS, COLUMN_LABEL, type ColumnId } from "../model/placement.js";
 import { FIRST_VISIT_NOTICE, offlineCopy, showFirstVisitNotice } from "../offline/status-copy.js";
 import type { OfflineHandle, OfflineSnapshot } from "../offline/sw-register.js";
@@ -12,6 +21,7 @@ import { QR_ENABLED } from "../config.js";
 import type { QrTransferController } from "../transfer/qr/qr-controller.js";
 import { QrView } from "../transfer/qr/qr-view.js";
 import { TRANSFER_MODE_LABEL } from "../transfer/qr/transfer-mode.js";
+import { AttachmentPicker } from "./attachments.js";
 import { CardRow, IncompleteRow } from "./card-row.js";
 import { Guidance } from "./guidance.js";
 import { clear, h } from "./h.js";
@@ -306,6 +316,12 @@ class Workspace {
   private readonly mergeSummary = h("div", { "data-testid": "merge-summary", class: "gs-result" });
   private readonly importInput: HTMLInputElement;
   private readonly importHelp = h("p", { id: "import-help", class: "gs-help-text" });
+  private readonly reviewHost = h("div", { "data-testid": "attachment-review-host" });
+  private reviewHeading: HTMLElement | undefined;
+  private shownReview: unknown;
+  private readonly exportNote = h("p", { class: "gs-help-text", role: "status", "data-testid": "export-message", hidden: true });
+  private readonly addPicker: AttachmentPicker;
+  private readonly addSubmit: HTMLButtonElement;
   private changeBtn: HTMLButtonElement | undefined;
   private readonly recoveryHost = h("div");
   private readonly titleId = h("strong", { class: "pb-title-id" });
@@ -348,6 +364,8 @@ class Workspace {
         if (f !== undefined) void this.c.importFile(f);
       },
     });
+    this.addPicker = new AttachmentPicker(c, "add", "attach", true);
+    this.addSubmit = h("button", { type: "submit", class: "gs-btn--primary pb-add-btn" }, "Add card");
     this.newTitle = h("input", { id: "new-title", name: "new-title", type: "text", maxlength: String(LIMITS.title), autocomplete: "off" });
     this.newNotes = h("textarea", { id: "new-notes", name: "new-notes", rows: "2", maxlength: String(LIMITS.notes) });
     const addForm = h(
@@ -364,6 +382,11 @@ class Workspace {
           }
           this.addError.textContent = "";
           this.newTitle.removeAttribute("aria-invalid");
+          const files = this.addPicker.prepared;
+          if (files.length > 0) {
+            void this.addWithFiles(title, this.newNotes.value, files);
+            return;
+          }
           this.c.addCard(title, this.newNotes.value);
           if (this.c.editError === undefined) {
             this.newTitle.value = "";
@@ -386,7 +409,8 @@ class Workspace {
         this.newNotes,
         h("p", { id: "add-notes-help", class: "gs-help-text" }, "Extra detail for whoever picks the card up."),
       ),
-      h("button", { type: "submit", class: "gs-btn--primary pb-add-btn" }, "Add card"),
+      this.addPicker.root,
+      this.addSubmit,
     );
     this.newTitle.setAttribute("aria-describedby", "add-title-help add-error");
     this.newNotes.setAttribute("aria-describedby", "add-notes-help");
@@ -421,6 +445,12 @@ class Workspace {
       this.transferHeading,
       h("p", {}, "Move this board's changes to another device. Both devices must open the same board ID."),
       h(
+        "ul",
+        { class: "gs-mode-lines", "data-testid": "transfer-modes" },
+        h("li", {}, h("strong", {}, "QR:"), " small updates without attachments."),
+        h("li", {}, h("strong", {}, ".gscap file:"), " updates with files or larger data."),
+      ),
+      h(
         "p",
         { class: "gs-help-text" },
         "Use a QR code when the other device is next to you and the update is small. Use a file for larger updates: a file always works, while a QR code has a hard size limit.",
@@ -434,6 +464,7 @@ class Workspace {
           h("h3", { id: "file-down-h" }, "Download file"),
           h("p", { class: "gs-help-text", id: "export-help" }, "Saves a .gscap file you can send by any method."),
           h("button", { type: "button", id: "export-btn", class: "gs-btn--primary", "aria-describedby": "export-help", onclick: () => void this.download("export") }, "Export capsule (.gscap)"),
+          this.exportNote,
         ),
         h(
           "div",
@@ -442,7 +473,7 @@ class Workspace {
           h("label", { for: "import-file" }, "Import capsule file (.gscap)"),
           this.importInput,
           this.importHelp,
-          h("p", { class: "gs-trust", id: "import-trust" }, "Files are not authenticated: only import capsules from people you trust."),
+          h("p", { class: "gs-trust", id: "import-trust" }, UNKNOWN_SENDER_WARNING),
         ),
       ),
       h(
@@ -453,6 +484,7 @@ class Workspace {
         h("p", {}, "If saving ever fails, a button to download a backup capsule appears next to the save status. Use it before closing or reloading."),
         h("p", { "data-testid": "merge-help" }, MERGE_HELP),
       ),
+      this.reviewHost,
       this.importResult,
       this.qrView?.root,
     );
@@ -497,6 +529,26 @@ class Workspace {
     if (built !== undefined) downloadBytes(built.bytes, built.filename);
   }
 
+  /** Add a card with files. The draft stays, with the reason beside the Attach control, when it cannot be saved. */
+  private async addWithFiles(title: string, notes: string, files: ReadonlyArray<PreparedAttachment>): Promise<void> {
+    this.addSubmit.disabled = true;
+    try {
+      const r = await this.c.addCardWithAttachments(title, notes, files);
+      if (!r.ok) {
+        this.addPicker.showProblem(r.message);
+        return;
+      }
+      if (this.c.editError === undefined) {
+        this.newTitle.value = "";
+        this.newNotes.value = "";
+        this.addPicker.clear(true);
+        this.addPicker.showProblem(r.notes.length > 0 ? r.notes.join(" ") : undefined);
+      }
+    } finally {
+      this.addSubmit.disabled = false;
+    }
+  }
+
   update(): void {
     const c = this.c;
     const main = this.root;
@@ -537,13 +589,17 @@ class Workspace {
     this.renderNotice();
     this.renderRecovery();
     this.renderImport();
+    this.renderReview();
+    this.addPicker.update();
+    this.exportNote.hidden = c.exportMessage === undefined;
+    this.exportNote.textContent = c.exportMessage ?? "";
     this.qrView?.update();
     this.importInput.disabled = c.importPending || c.phase !== "ready";
     this.importHelp.textContent = this.importInput.disabled
       ? c.importPending
         ? "Import is paused while another import finishes."
         : "Import is unavailable until the board has finished saving or reopening."
-      : "Choosing a file imports it straight away, with no preview. A summary of what changed appears above the board.";
+      : `${IMPORT_HELP_TEXT} ${IMPORT_PENDING_PARAGRAPH_TAIL}`;
     if (this.changeBtn !== undefined) this.changeBtn.disabled = c.importPending;
     if (c.importView?.state !== "importing" && this.importInput.value !== "" && c.importView !== undefined) {
       this.importInput.value = "";
@@ -641,11 +697,13 @@ class Workspace {
     this.importResult.removeAttribute("data-import-state");
     this.importResult.removeAttribute("data-import-code");
     this.importResult.removeAttribute("data-import-source");
-    if (v === undefined) return;
+    // A held review is shown by its own panel; the result region stays quiet until something happens.
+    if (v === undefined || v.state === "review") return;
     if (v.source !== undefined) this.importResult.setAttribute("data-import-source", v.source);
     this.importResult.setAttribute("data-import-state", v.state);
     if (v.code !== undefined) this.importResult.setAttribute("data-import-code", v.code);
     this.importResult.append(h("p", {}, v.message));
+    if (v.attachmentNote !== undefined) this.importResult.append(h("p", { "data-testid": "import-attachment-note" }, v.attachmentNote));
     if (v.state === "rejected") this.importResult.append(h("p", { class: "gs-help-text" }, "What to do next: choose a different capsule, or ask the sender to export it again."));
     if (v.state === "applied-unsaved") this.importResult.append(h("p", { class: "gs-help-text" }, "What to do next: use Retry save in the message at the top of the page, or download a backup capsule."));
     const lines = metaLines(v.metadata);
@@ -679,6 +737,69 @@ class Workspace {
     }
   }
 
+  /** The review panel is rebuilt only when a different review is shown, so focus on its buttons survives updates. */
+  private renderReview(): void {
+    const v = this.c.importView;
+    const review = v?.state === "review" ? v.review : undefined;
+    if (review === this.shownReview) {
+      for (const b of this.reviewHost.querySelectorAll<HTMLButtonElement>("button")) b.disabled = this.c.importPending;
+      return;
+    }
+    this.shownReview = review;
+    this.reviewHeading = undefined;
+    clear(this.reviewHost);
+    if (review === undefined) return;
+    const { shown, hiddenCount } = boundReferences(review.rows.map((r) => ({ ...r })));
+    const heading = h("h3", { id: "attachment-review-h", tabindex: "-1", "data-testid": "attachment-review-heading" }, "Review attachments before importing");
+    this.reviewHeading = heading;
+    const dl = h(
+      "dl",
+      { class: "gs-attach-summary" },
+      h("dt", {}, "Destination board"),
+      h("dd", { "data-testid": "review-destination" }, review.destination),
+      h("dt", {}, "Attachments"),
+      h("dd", { "data-testid": "review-count" }, attachmentCountText(review.newReferenceCount)),
+      h("dt", {}, "Files in this capsule"),
+      h("dd", { "data-testid": "review-files" }, filesCountText(review.uniqueBlobCount)),
+      h("dt", {}, "Total size"),
+      h("dd", { "data-testid": "review-total" }, formatBytes(review.totalBytes)),
+    );
+    const ul = h("ul", { class: "gs-attach-list", "data-testid": "review-files-list" });
+    for (const r of shown) {
+      ul.append(
+        h(
+          "li",
+          { class: "gs-attach-row", "data-testid": "review-row" },
+          h("span", { class: "gs-attach-name" }, r.name),
+          h("span", { class: "gs-attach-meta" }, `${r.typeLabel} \u00b7 ${formatBytes(r.size)} \u00b7 for ${r.ownerLabel}`),
+          r.delivered ? null : h("span", { class: "gs-attach-state" }, "Content not included: shows as unavailable."),
+        ),
+      );
+    }
+    this.reviewHost.append(
+      h(
+        "section",
+        { class: "gs-attach-review", "data-testid": "attachment-review", "aria-labelledby": "attachment-review-h" },
+        h("span", { class: "gs-courier-sm" }, icon("gs-courier-step-review")),
+        heading,
+        h(
+          "div",
+          { class: "actions gs-attach-decision" },
+          h("button", { type: "button", class: "gs-btn--primary", "data-testid": "attachment-import-btn", onclick: () => void this.c.confirmPendingImport() }, "Import capsule"),
+          h("button", { type: "button", class: "gs-btn--danger", "data-testid": "attachment-discard-btn", onclick: () => this.c.discardPendingImport() }, "Discard capsule"),
+        ),
+        h("p", { class: "gs-help-text" }, "Nothing has been applied yet. Import capsule adds these attachments to the board. Discard capsule changes nothing."),
+        h("p", { class: "gs-trust", "data-testid": "review-sender-warning" }, UNKNOWN_SENDER_WARNING),
+        h("p", { class: "gs-trust", "data-testid": "review-unsafe-warning" }, UNSAFE_CONTENT_WARNING),
+        dl,
+        review.contentNotIncludedCount > 0
+          ? h("p", { class: "gs-help-text", "data-testid": "review-not-included" }, `${filesCountText(review.contentNotIncludedCount)} whose content is not included.`)
+          : null,
+        ul,
+        hiddenCount > 0 ? h("p", { class: "gs-help-text" }, overflowLine(hiddenCount)) : null,
+      ),
+    );
+  }
   private renderBoard(): void {
     const c = this.c;
     const m = c.model;
@@ -705,7 +826,7 @@ class Workspace {
           row = new CardRow(c, p.id);
           this.rows.set(p.id, row);
         }
-        row.fill(p, editable);
+        row.fill(p, editable, c.attachmentViews.get(p.id) ?? []);
         row.setEnds(i === 0, i === cards.length - 1);
         this.place(list, row.el, prev);
         prev = row.el;
@@ -756,6 +877,12 @@ class Workspace {
       this.headings.get(req.column)?.focus();
     } else if (req.kind === "invalid-heading") {
       this.invalidHeading.focus();
+    } else if (req.kind === "review-heading") {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      this.reviewHost.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+      this.reviewHeading?.focus({ preventScroll: true });
+    } else if (req.kind === "import-file") {
+      this.importInput.focus();
     } else {
       const row = this.rows.get(req.cardId) ?? this.incomplete.get(req.cardId);
       if (row === undefined) return;

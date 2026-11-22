@@ -11,7 +11,12 @@ import type {
   ReplicaTarget,
 } from "./types.js";
 
-function isNonEmptyString(v: unknown): v is string {
+/** What apply and identity checks read from a decoded capsule (version 1 or 2). */
+export interface DecodedLike {
+  readonly metadata: { readonly app: string; readonly documentId: string };
+  readonly update: Uint8Array;
+}
+export function isNonEmptyString(v: unknown): v is string {
   return typeof v === "string" && v.length > 0;
 }
 
@@ -20,9 +25,9 @@ function isNonEmptyString(v: unknown): v is string {
  * applyUpdate. A throw means the target could not accept anything (e.g. a
  * closed session): TargetUnavailable, never reported as applied.
  */
-function applyDecoded(
+export function applyDecoded(
   applyUpdate: (carrier: unknown) => ApplyOutcome,
-  decoded: DecodedCapsule,
+  decoded: DecodedLike,
 ): void {
   let outcome: unknown;
   try {
@@ -41,7 +46,7 @@ function applyDecoded(
   }
 }
 
-function checkIdentity(decoded: DecodedCapsule, app: string, documentId: string): void {
+export function checkIdentity(decoded: DecodedLike, app: string, documentId: string): void {
   if (decoded.metadata.app !== app) {
     throw new CapsuleError("AppIdentityMismatch", "capsule app does not match the target app");
   }
@@ -77,7 +82,7 @@ export async function importCapsuleInto(
   return { applied: true, metadata: decoded.metadata };
 }
 
-function toPersistLike(err: unknown): PersistLikeError {
+export function toPersistLike(err: unknown): PersistLikeError {
   if (err !== null && typeof err === "object") {
     const e = err as { name?: unknown; message?: unknown };
     if (typeof e.name === "string" && typeof e.message === "string") {

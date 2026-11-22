@@ -6,6 +6,8 @@ const trunc = (s: string): string => (s.length > 80 ? `${s.slice(0, 80)}…` : s
 export interface CapsuleMetaHint {
   readonly app?: string;
   readonly documentId?: string;
+  /** Present for AttachmentRejected: why the attachments were refused. */
+  readonly reason?: string;
 }
 
 export const NOTHING_CHANGED = "Nothing was changed.";
@@ -55,6 +57,9 @@ export function mapCapsuleError(
     case "CryptoUnavailable":
       msg = "This browser cannot verify capsules (secure crypto is unavailable). Use HTTPS or localhost.";
       break;
+    case "AttachmentRejected":
+      msg = attachmentRejectedCopy(meta?.reason);
+      break;
     case "ReadFailed":
       msg = "Could not read that file.";
       break;
@@ -63,6 +68,26 @@ export function mapCapsuleError(
       break;
   }
   return `${msg} ${NOTHING_CHANGED}`;
+}
+
+/** Copy for a capsule whose attachments were refused. Fixed text; never includes imported content. */
+export function attachmentRejectedCopy(reason: string | undefined): string {
+  switch (reason) {
+    case "TooMany":
+      return "This capsule carries more than 20 attachments.";
+    case "TooLarge":
+      return "This capsule carries a file larger than 5 MB.";
+    case "TotalTooLarge":
+      return "The files in this capsule add up to more than 20 MB.";
+    case "DisallowedType":
+      return "This capsule carries a file type that is not supported.";
+    case "TypeMismatch":
+      return "This capsule carries a file whose content does not match its type.";
+    case "MacroContent":
+      return "This capsule carries an Office file with macros, which are not supported.";
+    default:
+      return "The files in this capsule do not match its contents, so it looks damaged or altered. Ask the sender to export it again.";
+  }
 }
 
 export interface MappedPersistError {
@@ -102,6 +127,11 @@ export function mapPersistError(code: PersistenceErrorCode | "Unknown"): MappedP
       return {
         message:
           "The saved data for this board on this device is damaged or does not match. Nothing was changed, and the damaged data was kept. PatchBoard cannot open or export it. Other boards are not affected: use \"Open a different board\".",
+        actions: [],
+      };
+    case "VersionMismatchError":
+      return {
+        message: "This device holds data saved by a newer version of the app. Reload the page to get the newest version.",
         actions: [],
       };
     case "ClosedError":

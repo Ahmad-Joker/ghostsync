@@ -4,6 +4,7 @@ import { icon, type SymbolId } from "../../ui/icon.js";
 import { qrStepsView, stepState, type StepState } from "../../ui/qr-steps.js";
 import { paintQr } from "@ghostsync/qr-transfer/browser";
 import type { QrTransferController } from "./qr-controller.js";
+import { QR_ATTACHMENTS_COPY } from "../../model/attachments.js";
 import { DUPLICATE_SCOPE_NOTE, SHOW_TIP, TRUST_NOTE, type QrScanPanelState } from "./qr-errors.js";
 
 /** Plain-language label and tone for the scan state chip. Display only; the controller owns the state. */
@@ -61,6 +62,7 @@ export class QrView {
   private readonly showBtn: HTMLButtonElement;
   private readonly hideBtn: HTMLButtonElement;
   private readonly fileBtn: HTMLButtonElement;
+  private readonly attachmentsReason: HTMLElement;
   private readonly scanBtn: HTMLButtonElement;
   private readonly cancelBtn: HTMLButtonElement;
   private readonly importBtn: HTMLButtonElement;
@@ -107,6 +109,7 @@ export class QrView {
       },
       "Go to file export",
     );
+    this.attachmentsReason = h("p", { "data-testid": "qr-attachments-reason", role: "status", class: "gs-attach-reason", hidden: true });
     this.scanReason = h("p", { id: "qr-scan-reason", class: "gs-help-text" });
     this.scanBtn = h(
       "button",
@@ -210,6 +213,7 @@ export class QrView {
       h("h4", {}, "Show QR code"),
       h("p", { class: "gs-help-text" }, "Shows this board's changes as a QR code for the other device to scan."),
       h("div", { class: "pb-qr-actions" }, this.showBtn, this.hideBtn),
+      this.attachmentsReason,
       this.showPanel,
       h("h4", {}, "Scan QR code"),
       h("p", { class: "gs-help-text" }, "Scanning only previews an update. You review its details first, then choose Import scanned capsule to apply it or Discard scan to drop it."),
@@ -253,7 +257,8 @@ export class QrView {
     const c = this.c;
     this.showPanel.setAttribute("data-qr-state", c.showState);
     this.scanPanel.setAttribute("data-qr-state", c.scanState);
-    this.showMessage.textContent = c.showMessage;
+    // The attachments explanation has its own always-visible element below; do not say it twice.
+    this.showMessage.textContent = c.showState === "attachments" ? "" : c.showMessage;
     this.scanMessage.textContent = c.scanMessage;
     this.scanHint.textContent = c.hintText;
     const chip = SCAN_STATE[c.scanState];
@@ -270,7 +275,10 @@ export class QrView {
 
     // Show panel.
     this.hideBtn.hidden = c.showState === "idle";
-    this.fileBtn.hidden = c.showState !== "too-narrow" && c.showState !== "too-large";
+    // The reason is visible before any press whenever the board holds attachments; pressing Show QR code keeps it.
+    this.attachmentsReason.hidden = !c.attachmentsBlockQr;
+    this.attachmentsReason.textContent = c.attachmentsBlockQr ? QR_ATTACHMENTS_COPY : "";
+    this.fileBtn.hidden = c.showState !== "too-narrow" && c.showState !== "too-large" && !c.attachmentsBlockQr;
     const shown = c.shown;
     if (c.showState === "ready" && shown !== undefined) {
       this.canvas.hidden = false;

@@ -1,8 +1,11 @@
+import type { PreparedAttachment } from "@ghostsync/attachments/browser";
 import { LIMITS, type Card } from "../model/adapters.js";
+import { attachmentCountText, type AttachmentView } from "../model/attachments.js";
 import type { Placed } from "../model/ordering.js";
 import { COLUMNS, COLUMN_LABEL, type ColumnId } from "../model/placement.js";
 import type { InvalidRow } from "../model/read-model.js";
 import type { SessionController } from "../session/session-controller.js";
+import { AttachmentList, AttachmentPicker } from "./attachments.js";
 import { h } from "./h.js";
 
 const cap = (s: string, n: number): string => {
@@ -18,6 +21,9 @@ export class CardRow {
   card: Card | undefined;
   private readonly titleEl = h("span", { "data-testid": "card-title", class: "card-title" });
   private readonly notesEl = h("p", { "data-testid": "card-notes", class: "card-notes" });
+  private readonly countEl = h("p", { "data-testid": "card-attachment-count", class: "gs-attach-count", hidden: true });
+  private readonly attachments: AttachmentList;
+  private picker: AttachmentPicker | undefined;
   private readonly actions = h("div", { class: "actions" });
   private readonly confirm = h("div", { class: "actions", hidden: true });
   private readonly buttons = new Map<string, Btn>();
@@ -55,11 +61,14 @@ export class CardRow {
       this.confirmDelete,
       this.keepCard,
     );
+    this.attachments = new AttachmentList(this.c, () => this.buttons.get("edit"));
     this.el = h(
       "li",
       { "data-card-id": id, tabindex: "-1", class: "card" },
       h("div", { class: "card-head" }, this.titleEl),
       this.notesEl,
+      this.countEl,
+      this.attachments.root,
       this.actions,
       this.confirm,
     );
@@ -69,7 +78,7 @@ export class CardRow {
     return this.form !== undefined;
   }
 
-  fill(p: Placed, editable: boolean): void {
+  fill(p: Placed, editable: boolean, attachments: ReadonlyArray<AttachmentView> = []): void {
     const { card } = p;
     this.card = card;
     this.editable = editable;
@@ -79,6 +88,10 @@ export class CardRow {
     if (this.titleEl.textContent !== card.title) this.titleEl.textContent = card.title;
     if (this.notesEl.textContent !== card.notes) this.notesEl.textContent = card.notes;
     this.notesEl.hidden = card.notes === "";
+    this.countEl.hidden = attachments.length === 0;
+    this.countEl.textContent = attachments.length === 0 ? "" : attachmentCountText(attachments.length);
+    this.attachments.fill(attachments, editable);
+    this.picker?.update();
     const label = (a: string): string => `${a}: ${card.title}`;
     for (const [action, b] of this.buttons) {
       const text = b.textContent ?? "";
@@ -141,6 +154,8 @@ export class CardRow {
     const save = h("button", { type: "submit", class: "gs-btn--primary" }, "Save card");
     const cancel = h("button", { type: "button", onclick: () => this.closeEdit(true) }, "Cancel edit");
     this.formError = h("p", { role: "alert", class: "error-text" });
+    this.picker = new AttachmentPicker(this.c, `edit-${this.id}`, "edit-attach");
+    this.picker.update();
     this.formButtons = { save, cancel };
     this.form = h(
       "form",
@@ -153,6 +168,7 @@ export class CardRow {
       },
       h("div", { class: "pb-field" }, h("label", { for: title.id }, "Title"), title),
       h("div", { class: "pb-field" }, h("label", { for: notes.id }, "Notes"), notes),
+      this.picker.root,
       this.formError,
       h("div", { class: "actions" }, save, cancel),
     );
@@ -176,18 +192,41 @@ export class CardRow {
     const changes: { title?: string; notes?: string } = {};
     if (draftTitle !== base.title) changes.title = draftTitle;
     if (notes.value !== base.notes) changes.notes = notes.value;
-    if (Object.keys(changes).length === 0) {
+    const files = this.picker?.prepared ?? [];
+    if (Object.keys(changes).length === 0 && files.length === 0) {
       this.closeEdit(true);
       return;
     }
-    this.c.saveCard(this.id, changes);
-    // Keep the draft open when the edit failed or the card is gone, so nothing typed is lost.
-    if (this.c.editError === undefined && this.c.notice === undefined) this.closeEdit(true);
+    if (Object.keys(changes).length > 0) {
+      this.c.saveCard(this.id, changes);
+      // Keep the draft open when the edit failed or the card is gone, so nothing typed is lost.
+      if (this.c.editError !== undefined || this.c.notice !== undefined) return;
+    }
+    if (files.length > 0) void this.attach(files, draftTitle, notes.value);
+    else this.closeEdit(true);
+  }
+
+  /** Store the chosen files and add their references. The form stays open, with the reason, if that fails. */
+  private async attach(files: ReadonlyArray<PreparedAttachment>, title: string, notes: string): Promise<void> {
+    const picker = this.picker;
+    if (picker === undefined) return;
+    const r = await this.c.attachToCard(this.id, files);
+    if (this.picker !== picker) return;
+    if (!r.ok) {
+      picker.showProblem(r.message);
+      return;
+    }
+    // The text just saved is now the baseline of the open form.
+    this.baseline = { title, notes };
+    picker.clear(true);
+    if (r.notes.length > 0) picker.showProblem(r.notes.join(" "));
+    else this.closeEdit(true);
   }
 
   closeEdit(refocus: boolean): void {
     this.form?.remove();
     this.form = undefined;
+    this.picker = undefined;
     this.formButtons = undefined;
     this.formError = undefined;
     this.baseline = undefined;

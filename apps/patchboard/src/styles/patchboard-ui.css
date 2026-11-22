@@ -247,9 +247,17 @@ li.invalid > strong::before { content: "\25B2\00a0"; content: "\25B2\00a0" / "";
   .pb-save-help { min-height: 1.5rem; }
   .actions button, .pb-qr-actions button { flex: 0 1 auto; }
   .add-form { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: start; }
-  .pb-add-btn { width: auto; min-width: 8rem; margin-top: 1.75rem; }
+  .pb-add-btn { grid-column: 3; grid-row: 1; width: auto; min-width: 8rem; margin-top: 1.75rem; }
+  .add-form > .gs-attach { grid-column: 1 / -1; grid-row: 2; }
   .pb-qr dl, .pb-import dl, .gs-result dl { grid-template-columns: max-content minmax(0, 1fr); }
 }
 @media (min-width: 48em) {
   #board { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
 }
+/* Attachments: PatchBoard placement only. Shared look lives in ghostsync-theme.css (.gs-attach*). */
+li.card .gs-attach-block { border-top-color: var(--gs-line); }
+li.card .gs-attach-count { padding-top: 0; }
+li.card form .gs-attach { padding-top: var(--gs-space-2); border-top: 1px solid var(--gs-line); }
+.pb-transfer .gs-attach-review { margin-top: var(--gs-space-3); }
+.pb-transfer .gs-mode-lines { margin-bottom: 0; }
+.pb-qr .gs-attach-reason { margin-top: var(--gs-space-2); }

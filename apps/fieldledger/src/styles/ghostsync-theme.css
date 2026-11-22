@@ -503,3 +503,64 @@ details[open] > summary::before { transform: rotate(45deg); }
   a { color: LinkText; }
   [data-testid="qr-canvas"], .gs-qr-frame canvas { forced-color-adjust: none; background: #fff; }
 }
+
+/* ---------- 16. Attachments: picker, file lists, import review, QR reason ---------- */
+/* Names wrap anywhere so a long file name never widens the page. State is always text, never colour alone. */
+.gs-attach { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gs-space-2); min-width: 0; }
+.gs-attach input[type="file"] { width: 100%; min-width: 0; }
+.gs-attach-note { margin: 0; font-size: var(--gs-text-s); color: var(--gs-text-muted); overflow-wrap: anywhere; }
+.gs-attach-warn { padding: var(--gs-space-2) var(--gs-space-3); color: var(--gs-text); background: var(--gs-warn-bg); border-left: 3px solid var(--gs-warn); border-radius: var(--gs-radius-s); }
+.gs-attach-error { margin: 0; font-size: var(--gs-text-s); font-weight: 600; color: var(--gs-bad); overflow-wrap: anywhere; }
+.gs-attach-error::before { content: "\25B2\00a0"; content: "\25B2\00a0" / ""; }
+.gs-attach-list { display: grid; gap: var(--gs-space-2); min-width: 0; margin: 0; padding: 0; list-style: none; }
+.gs-attach-block { min-width: 0; padding-top: var(--gs-space-2); border-top: 1px solid var(--gs-line); }
+.gs-attach-row {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gs-space-1); min-width: 0;
+  margin: 0; padding: var(--gs-space-2) var(--gs-space-3);
+  color: var(--gs-text); background: var(--gs-sunken);
+  border: 1px solid var(--gs-line); border-left: 4px solid var(--gs-line-strong); border-radius: var(--gs-radius-s);
+}
+.gs-attach-row[data-state="error"] { border-left-color: var(--gs-bad-line); }
+.gs-attach-row[data-available="false"] { border-left-color: var(--gs-warn); }
+.gs-attach-name { font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.gs-attach-meta, .gs-attach-state { font-size: var(--gs-text-s); color: var(--gs-text-muted); overflow-wrap: anywhere; }
+.gs-attach-row[data-available="false"] .gs-attach-state { font-weight: 700; color: var(--gs-warn); }
+.gs-attach-row[data-available="false"] .gs-attach-state::before { content: "\25B2\00a0"; content: "\25B2\00a0" / ""; }
+.gs-attach-actions { display: flex; flex-wrap: wrap; gap: var(--gs-space-2); }
+.gs-attach-actions[hidden] { display: none; }
+.gs-attach-actions > button { flex: 1 1 auto; white-space: nowrap; }
+.gs-attach-confirm-text { flex: 1 1 100%; }
+.gs-attach-row > button { justify-self: start; }
+.gs-attach-count { margin: 0; font-size: var(--gs-text-s); font-weight: 700; color: var(--gs-text); }
+.gs-attach-reason { margin: var(--gs-space-2) 0; padding: var(--gs-space-2) var(--gs-space-3); font-size: var(--gs-text-s); color: var(--gs-text); background: var(--gs-warn-bg); border-left: 3px solid var(--gs-warn); border-radius: var(--gs-radius-s); overflow-wrap: anywhere; }
+.gs-attach-reason[hidden] { display: none; }
+.gs-mode-lines { display: grid; gap: var(--gs-space-1); margin: var(--gs-space-2) 0; padding: 0; list-style: none; font-size: var(--gs-text-s); }
+.gs-attach-review {
+  display: grid; gap: var(--gs-space-3); min-width: 0; margin: var(--gs-space-3) 0; padding: var(--gs-space-3) var(--gs-space-4);
+  background: var(--gs-surface-2); border: 1px solid var(--gs-line-strong); border-left: 6px solid var(--gs-amber); border-radius: var(--gs-radius-m);
+}
+.gs-attach-review h3 { margin: 0; overflow-wrap: anywhere; }
+.gs-attach-review p { margin: 0; }
+.gs-attach-review .gs-courier-sm { width: 2.25rem; height: 2.25rem; }
+.gs-attach-decision { display: flex; flex-wrap: wrap; gap: var(--gs-space-2); }
+.gs-attach-decision button { flex: 1 1 auto; }
+.gs-attach-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; }
+.gs-attach-summary dt { margin-top: var(--gs-space-2); font-size: var(--gs-text-s); font-weight: 700; color: var(--gs-text-muted); }
+.gs-attach-summary dd { margin: 0; overflow-wrap: anywhere; }
+@media (min-width: 40em) {
+  .gs-attach-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .gs-attach-row > .gs-attach-name { grid-column: 1; }
+  .gs-attach-row > .gs-attach-meta, .gs-attach-row > .gs-attach-state, .gs-attach-row > p { grid-column: 1; }
+  .gs-attach-row > button { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
+  .gs-attach-row > .gs-attach-actions { grid-column: 1 / -1; }
+  .gs-attach-summary { grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--gs-space-4); }
+  .gs-attach-summary dt { margin-top: 0; }
+}
+@media (forced-colors: active) {
+  .gs-attach-row, .gs-attach-review, .gs-attach-reason, .gs-attach-warn { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+}
+/* Narrow phones: keep the native "No file chosen" text whole inside the dashed box. */
+@media (max-width: 22.5em) {
+  input[type="file"] { padding: 0.25rem; font-size: var(--gs-text-s); }
+  input[type="file"]::file-selector-button { margin-right: 0.5rem; padding: 0.25rem 0.5rem; font-size: var(--gs-text-s); }
+}

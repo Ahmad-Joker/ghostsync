@@ -8,7 +8,10 @@ import { PersistenceError } from "./errors.js";
 import type { StoredRecord } from "./record.js";
 
 const STORE = "replicas";
-const DB_VERSION = 1;
+/** Object store of attachment bytes, keyed by the SHA-256 hex of the content (database version 2). */
+export const ATTACHMENT_STORE = "attachments";
+/** Database version 2 adds the `attachments` store; version 1 data is never touched. */
+export const DB_VERSION = 2;
 
 /** A thin wrapper over an open IDBDatabase connection. */
 export interface IdbConnection {
@@ -54,8 +57,12 @@ export function openDatabase(dbName: string): Promise<IdbConnection> {
 
     request.onupgradeneeded = () => {
       const db = request.result;
+      // Create only what is missing; existing stores and their records are never touched.
       if (!db.objectStoreNames.contains(STORE)) {
         db.createObjectStore(STORE, { keyPath: "storageKey" });
+      }
+      if (!db.objectStoreNames.contains(ATTACHMENT_STORE)) {
+        db.createObjectStore(ATTACHMENT_STORE, { keyPath: "sha256" });
       }
     };
 
@@ -74,6 +81,17 @@ export function openDatabase(dbName: string): Promise<IdbConnection> {
     request.onerror = () => {
       if (!settled) {
         settled = true;
+        if (request.error?.name === "VersionError") {
+          // The database was written by a newer build: the data is intact but unreachable here.
+          reject(
+            new PersistenceError(
+              "VersionMismatchError",
+              "GhostSync Persist: the database was saved by a newer version of the app",
+              request.error,
+            ),
+          );
+          return;
+        }
         reject(
           new PersistenceError(
             "DatabaseOpenError",
@@ -244,7 +262,7 @@ export function writeRecord(
 }
 
 /** Map a transaction error/abort to a typed PersistenceError. */
-function mapTxError(tx: IDBTransaction, requestError?: DOMException | null): PersistenceError {
+export function mapTxError(tx: IDBTransaction, requestError?: DOMException | null): PersistenceError {
   const err = tx.error ?? requestError ?? null;
   if (err !== null && err.name === "QuotaExceededError") {
     return new PersistenceError(

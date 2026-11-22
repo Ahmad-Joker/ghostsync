@@ -3,7 +3,7 @@
 Versioned, integrity-checked **file capsules** around a GhostSync full-state update.
 The capsule owns the file format, byte validation, checksum, and import orchestration.
 Merging stays in `@ghostsync/kit`; durability stays in `@ghostsync/persist`.
-Runtime dependency: `@ghostsync/kit` only. The package imports nothing from Persist.
+Runtime dependencies: `@ghostsync/kit` and `@ghostsync/attachments` (the allow-list, limits and content validation used for version 2 capsules). The package imports nothing from Persist.
 
 > **Integrity, not authenticity.** The SHA-256 checksum detects accidental or malicious
 > corruption of the bytes. It does **not** authenticate the sender and gives no
@@ -116,3 +116,28 @@ argument types, raw size, magic and version, length framing, metadata decode/sca
 - Full-state capsules only; no differential capsules, encryption, compression, or QR.
 - Size caps bound memory, not CPU: a crafted in-bounds Yjs update can still be expensive to apply.
 - The capsule neither predicts nor guards the merged document size against Persist's `maxBytes`.
+
+## Version 2 capsules (attachments)
+
+Version 2 is an additive extension. The encoder writes version 1 whenever a document has no attachments, through the unchanged version 1 path, so attachment-free capsules stay byte-identical to the pre-feature encoder (golden fixtures in `tests/fixtures/golden/` prove it). Full design: `.kiro/specs/file-attachments/design.md` section 4. The version 1 sections above stay valid and are not repeated.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 6 | magic `GSCAP\0` (unchanged) |
+| 6 | 1 | formatVersion `2` (version 1 files keep `1`) |
+| 7 | 4 | metaLength (uint32, at most 65,536 for version 2) |
+| 11 | N | metadata: UTF-8 JSON with the version 1 keys plus `attachments` |
+| 11+N | M | raw full-state update (`updateByteLength`) |
+| 11+N+M | P | attachment payload region: blobs concatenated in manifest order, raw, no padding |
+
+Manifest: `attachments` is an array of 1 to 20 objects with exactly `sha256` (64 lowercase hex), `size` (1 to 5,242,880), `offset` (relative to the payload region), `name` (already sanitized display name) and `mime` (the canonical type of the name's extension). Entries are sorted by `sha256`; offsets are contiguous from 0 with no gaps, overlap or trailing bytes; the sum of sizes is at most 20 MiB. Names are display metadata and are never used as paths. Total capsule bound for version 2: 29,425,675 bytes (header, 64 KiB metadata, 8 MiB update, 20 MiB payload).
+
+The outer `sha256` still covers bytes 7 to the end, so it also covers the manifest and the payload. Each blob also carries its own SHA-256 in the manifest.
+
+Old readers: `decodeCapsule` reads version 1 only and reports `UnsupportedVersion` for a version 2 file. It checks the version byte before it reads the metadata, so an old reader cannot misparse a new capsule.
+
+New API (additive): `decodeAnyCapsule` (versions 1 and 2), `inspectCapsuleHeader`, `capsuleHasAttachments`, the optional `attachments` input of `encodeCapsule`, and `importCapsuleWithAttachments`. A version 2 failure is a `CapsuleError` with code `AttachmentRejected` and a `reason` (`ManifestMalformed`, `TooMany`, `TooLarge`, `TotalTooLarge`, `BadOffset`, `BadHash`, `DuplicateHash`, `DisallowedType`, `TypeMismatch`, `MacroContent`, `UnreferencedBlob`).
+
+Parse order: header and version, declared lengths, manifest scan and limits (sizes and totals are checked against the manifest numbers before any payload slice is copied or hashed), outer checksum, per-blob SHA-256 and content validation, then identity. Nothing is staged or applied until every check passes. `importCapsuleWithAttachments` stages blobs, applies the update, and on any failure rolls back what it staged.
+
+A checksum detects corruption. It does not authenticate the sender, and capsules are not encrypted.

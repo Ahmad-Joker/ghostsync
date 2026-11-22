@@ -234,3 +234,11 @@ html[data-session="join"] .gs-header { margin-bottom: var(--gs-space-2); padding
 .fl-notebook li.fl-record[data-done="true"] > .fl-record-state { border-color: var(--gs-ok); }
 .fl-notebook .fl-empty { background: transparent; }
 .fl-notebook .fl-progress-bar { accent-color: var(--gs-primary); }
+/* ---------- Evidence: FieldLedger placement only. The shared look lives in ghostsync-theme.css (.gs-attach*). ---------- */
+.fl-evidence { display: grid; gap: var(--gs-space-3); padding: var(--gs-space-3); border-left: 4px solid var(--gs-violet-soft); }
+.fl-evidence > * { margin: 0; min-width: 0; }
+.fl-evidence .gs-panel-title { margin-bottom: 0; }
+.fl-evidence > .gs-attach-block { padding-top: 0; border-top: 0; }
+.fl-evidence > button { justify-self: start; }
+.fl-transfer .gs-attach-review { margin-top: var(--gs-space-3); }
+@media (max-width: 23.99em) { .fl-evidence > button { justify-self: stretch; } }

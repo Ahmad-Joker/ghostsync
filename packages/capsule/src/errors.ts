@@ -19,15 +19,33 @@ export type CapsuleErrorCode =
   | "ChecksumMismatch"
   | "SdkRejection"
   | "TargetUnavailable"
-  | "CryptoUnavailable";
+  | "CryptoUnavailable"
+  | "AttachmentRejected";
+
+/** Why an attachment-bearing capsule was rejected (set with code `AttachmentRejected`). */
+export type AttachmentRejectionReason =
+  | "ManifestMalformed"
+  | "TooMany"
+  | "TooLarge"
+  | "TotalTooLarge"
+  | "BadOffset"
+  | "BadHash"
+  | "DuplicateHash"
+  | "DisallowedType"
+  | "TypeMismatch"
+  | "MacroContent"
+  | "UnreferencedBlob";
 
 export class CapsuleError extends Error {
   readonly code: CapsuleErrorCode;
+  /** Present only for `AttachmentRejected`. */
+  readonly reason?: AttachmentRejectionReason;
 
-  constructor(code: CapsuleErrorCode, message: string, cause?: unknown) {
+  constructor(code: CapsuleErrorCode, message: string, cause?: unknown, reason?: AttachmentRejectionReason) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = "CapsuleError";
     this.code = code;
+    if (reason !== undefined) this.reason = reason;
   }
 }
 

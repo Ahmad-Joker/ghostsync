@@ -22,6 +22,7 @@ import { createKit } from "@ghostsync/kit";
 import { initOfflineReadiness } from "./sw-register.js";
 import {
   isPersistenceError,
+  openAttachmentStore,
   openReplica,
   type ApplyOutcome,
   type EntityAdapter,
@@ -178,6 +179,15 @@ installLockReleaseObserver();
 
 export interface GhostSyncApi {
   readonly ready: true;
+  /** Attachment store (E2E-ATT-30): store UTF-8 text under its SHA-256; returns the hash and what was added or reused. */
+  attachmentPut(dbName: string, text: string): Promise<{ sha256: string; added: string[]; reused: string[] }>;
+  /** The stored text for a hash, or null when absent. */
+  attachmentGetText(dbName: string, sha256: string): Promise<string | null>;
+  attachmentCount(dbName: string): Promise<number>;
+  /** Create a database exactly as the previous build did (version 1, only the `replicas` store). */
+  plantVersion1Database(dbName: string): Promise<{ ok: true }>;
+  /** The database version and the names of its object stores. */
+  databaseShape(dbName: string): Promise<{ version: number; stores: string[] }>;
   open(handle: string, options: OpenOptions): Promise<unknown>;
   set(handle: string, key: string, value: string | number | boolean | null): unknown;
   get(handle: string, key: string): string | number | boolean | null | undefined;
@@ -418,8 +428,67 @@ async function exportCapsuleBytes(handle: string): Promise<Uint8Array> {
   });
 }
 
+async function textHash(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
+  return toHex(digest);
+}
+
 const api: GhostSyncApi = {
   ready: true,
+  async attachmentPut(dbName, text) {
+    const store = await openAttachmentStore({ dbName });
+    try {
+      const bytes = new TextEncoder().encode(text);
+      const sha256 = await textHash(bytes);
+      const result = await store.putMany([{ sha256, bytes }]);
+      return { sha256, added: [...result.added], reused: [...result.reused] };
+    } finally {
+      store.close();
+    }
+  },
+  async attachmentGetText(dbName, sha256) {
+    const store = await openAttachmentStore({ dbName });
+    try {
+      const bytes = await store.get(sha256);
+      return bytes === undefined ? null : new TextDecoder().decode(bytes);
+    } finally {
+      store.close();
+    }
+  },
+  async attachmentCount(dbName) {
+    const store = await openAttachmentStore({ dbName });
+    try {
+      return await store.count();
+    } finally {
+      store.close();
+    }
+  },
+  async plantVersion1Database(dbName) {
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open(dbName, 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore("replicas", { keyPath: "storageKey" });
+      };
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        req.result.close();
+        resolve();
+      };
+    });
+    return { ok: true };
+  },
+  async databaseShape(dbName) {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(dbName);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const shape = { version: db.version, stores: Array.from(db.objectStoreNames).sort() };
+        db.close();
+        resolve(shape);
+      };
+    });
+  },
   async downloadCapsule(handle) {
     try {
       const s = session(handle);
@@ -724,7 +793,9 @@ const api: GhostSyncApi = {
 /** Minimal direct IndexedDB access for planting / reading raw records in tests. */
 function planter(dbName: string, op: "put" | "get", payload: unknown): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(dbName, 1);
+    // No version argument: a database that a session already upgraded to version 2 opens as it is,
+    // and a missing one is created at version 1 with the `replicas` store (additive harness fix, spec R-4).
+    const req = indexedDB.open(dbName);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains("replicas")) {
